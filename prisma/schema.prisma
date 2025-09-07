@@ -1,0 +1,286 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  DOCTOR
+  HOSPITAL_ADMIN
+  PHARMACY
+}
+
+enum AccessScope {
+  READ_RECORDS
+  WRITE_RECORDS
+  ISSUE_PRESCRIPTIONS
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PrescriptionStatus {
+  ISSUED
+  DISPENSED
+  EXPIRED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  publicId  String   @unique @default(cuid())
+  role      Role
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  patient        Patient?
+  doctor         Doctor?
+  hospitalAdmin  HospitalAdmin?
+  pharmacy       Pharmacy?
+  auditLogs      AuditLog[]
+
+  @@map("users")
+}
+
+model Patient {
+  id        String   @id @default(uuid())
+  publicId  String   @unique @default(cuid())
+  userId    String   @unique
+  dateOfBirth DateTime
+  gender    String
+  phone     String?
+  address   String?
+  emergencyContact String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medicalRecords    MedicalRecord[]
+  prescriptions     Prescription[]
+  appointments      Appointment[]
+  accessGrants     AccessGrant[]
+  qrConsents       QRConsent[]
+
+  @@map("patients")
+}
+
+model Hospital {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  name        String
+  address     String
+  phone       String
+  email       String
+  license     String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  doctors        Doctor[]
+  hospitalAdmins HospitalAdmin[]
+  appointments   Appointment[]
+
+  @@map("hospitals")
+}
+
+model Doctor {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  userId      String   @unique
+  hospitalId  String
+  specialization String
+  license     String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hospital          Hospital          @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  medicalRecords    MedicalRecord[]
+  prescriptions     Prescription[]
+  appointments      Appointment[]
+  accessGrants     AccessGrant[]
+
+  @@map("doctors")
+}
+
+model HospitalAdmin {
+  id         String   @id @default(uuid())
+  publicId   String   @unique @default(cuid())
+  userId     String   @unique
+  hospitalId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hospital  Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+
+  @@map("hospital_admins")
+}
+
+model Pharmacy {
+  id        String   @id @default(uuid())
+  publicId  String   @unique @default(cuid())
+  userId    String   @unique
+  name      String
+  address   String
+  phone     String
+  license   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dispenseEvents DispenseEvent[]
+
+  @@map("pharmacies")
+}
+
+model MedicalRecord {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  patientId   String
+  doctorId    String
+  diagnosis   String
+  vitals      Json
+  notes       String?
+  attachments String[] // URLs to files in MinIO/S3
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  patient    Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor     Doctor      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@map("medical_records")
+}
+
+model Prescription {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  patientId   String
+  doctorId    String
+  medications Json
+  dosage      String
+  frequency   String
+  duration   String
+  notes      String?
+  status     PrescriptionStatus @default(ISSUED)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  patient         Patient         @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor          Doctor          @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  dispenseEvents  DispenseEvent[]
+
+  @@map("prescriptions")
+}
+
+model Appointment {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  patientId   String
+  doctorId    String
+  hospitalId  String
+  dateTime    DateTime
+  status      AppointmentStatus @default(SCHEDULED)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor    Doctor    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  hospital  Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+
+  @@map("appointments")
+}
+
+model AccessGrant {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  patientId   String
+  doctorId    String
+  scopes      AccessScope[]
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor  Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, doctorId])
+  @@map("access_grants")
+}
+
+model QRConsent {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  patientId   String
+  token       String   @unique
+  scopes      AccessScope[]
+  expiresAt   DateTime
+  isUsed      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("qr_consents")
+}
+
+model DispenseEvent {
+  id             String   @id @default(uuid())
+  publicId       String   @unique @default(cuid())
+  prescriptionId String
+  pharmacyId     String
+  dispensedAt    DateTime @default(now())
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  pharmacy    Pharmacy     @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+
+  @@map("dispense_events")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  publicId    String   @unique @default(cuid())
+  userId      String
+  action      String
+  resource    String
+  resourceId  String?
+  details     Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}
